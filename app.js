@@ -1603,6 +1603,121 @@
     }
   });
 
+  // --- Native Install Banner & Visual iOS Guide ---
+  let deferredPrompt = null;
+  const INSTALL_DISMISS_KEY = 'aurum_install_dismissed_at';
+
+  function isStandalone() {
+    return window.navigator.standalone === true ||
+      window.matchMedia('(display-mode: standalone)').matches;
+  }
+
+  function isIOSDevice() {
+    return /iphone|ipad|ipod/i.test(navigator.userAgent) ||
+      (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  }
+
+  function isInAppBrowser() {
+    return /FBAN|FBAV|Instagram|WhatsApp|Telegram|Line|Twitter|MicroMessenger/i.test(navigator.userAgent);
+  }
+
+  function openInstallModal() {
+    const warn = $('inapp-warning');
+    if (warn) warn.classList.toggle('show', isInAppBrowser());
+    $('install-modal')?.classList.add('open');
+  }
+
+  function closeInstallModal() {
+    $('install-modal')?.classList.remove('open');
+  }
+
+  function maybeShowInstallBanner() {
+    const banner = $('install-banner');
+    if (!banner || isStandalone()) return;
+    try {
+      const ts = Number(localStorage.getItem(INSTALL_DISMISS_KEY) || 0);
+      if (ts && Date.now() - ts < 7 * 24 * 60 * 60 * 1000) return;
+    } catch (_) {}
+
+    const sub = $('ib-sub');
+    if (isInAppBrowser()) {
+      if (sub) sub.textContent = 'Open in Safari to add to Home Screen';
+      banner.classList.add('show');
+    } else if (isIOSDevice()) {
+      if (sub) sub.textContent = 'Add to iPhone Home Screen · Full-screen';
+      banner.classList.add('show');
+    } else if (deferredPrompt) {
+      if (sub) sub.textContent = 'Install app · Full-screen · Fast';
+      banner.classList.add('show');
+    }
+  }
+
+  window.addEventListener('beforeinstallprompt', (e) => {
+    e.preventDefault();
+    deferredPrompt = e;
+    maybeShowInstallBanner();
+  });
+
+  window.addEventListener('appinstalled', () => {
+    deferredPrompt = null;
+    $('install-banner')?.classList.remove('show');
+    showToast('Aurum installed successfully!');
+  });
+
+  $('btn-banner-install')?.addEventListener('click', async () => {
+    if (deferredPrompt) {
+      deferredPrompt.prompt();
+      try { await deferredPrompt.userChoice; } catch (_) {}
+      deferredPrompt = null;
+      $('install-banner')?.classList.remove('show');
+    } else {
+      openInstallModal();
+    }
+  });
+
+  $('btn-banner-dismiss')?.addEventListener('click', () => {
+    $('install-banner')?.classList.remove('show');
+    try { localStorage.setItem(INSTALL_DISMISS_KEY, String(Date.now())); } catch (_) {}
+  });
+
+  $('btn-settings-install')?.addEventListener('click', () => {
+    if (deferredPrompt) {
+      deferredPrompt.prompt();
+    } else {
+      openInstallModal();
+    }
+  });
+
+  $('btn-close-install')?.addEventListener('click', closeInstallModal);
+  $('btn-install-done')?.addEventListener('click', closeInstallModal);
+  $('install-modal')?.addEventListener('click', (e) => {
+    if (e.target === $('install-modal')) closeInstallModal();
+  });
+
+  // Subtle haptic feedback on tab switches where supported
+  document.querySelectorAll('.tab-btn, .add-asset-btn, .ib-cta').forEach((el) => {
+    el.addEventListener('click', () => {
+      try { if (navigator.vibrate) navigator.vibrate(8); } catch (_) {}
+    }, { passive: true });
+  });
+
+  // Apply URL shortcut params (e.g., ?asset=BTCUSD or ?tab=trade)
+  function applyLaunchShortcuts() {
+    try {
+      const params = new URLSearchParams(location.search);
+      const qAsset = params.get('asset');
+      const qTab = params.get('tab');
+      if (qAsset && ASSETS.some((a) => a.id === qAsset)) {
+        selectedAssetId = qAsset;
+        ticketAssetId = qAsset;
+      }
+      if (qTab && ['signals', 'trade', 'history', 'settings'].includes(qTab)) {
+        const btn = $(`tab-${qTab}`);
+        if (btn) btn.click();
+      }
+    } catch (_) {}
+  }
+
   // Boot
   applyThemeAndPower();
   $('inp-risk').value = state.settings.riskPct;
@@ -1611,7 +1726,16 @@
   htf1hData = feed.getHTF1h();
   htf4hData = feed.getHTF4h();
   computeSignals(null);
+  applyLaunchShortcuts();
   syncTicketFromSignal(selectedAssetId);
   renderAll();
   feed.start(state.settings.feedMode, state.settings.eco);
+
+  // Fade out OLED boot splash cleanly once first frame renders
+  requestAnimationFrame(() => {
+    setTimeout(() => {
+      $('boot-splash')?.classList.add('hide');
+      maybeShowInstallBanner();
+    }, 180);
+  });
 })();

@@ -1,25 +1,56 @@
 {
-  "name": "Aurum Signals — Gold, BTC & ETH",
+  "id": "./?source=pwa",
+  "name": "Aurum Signals — Gold, BTC & Crypto",
   "short_name": "Aurum",
-  "description": "Live 15m technical trading signals (Entry, TP1, TP2, Stop-Loss) and paper trading simulator for Gold (XAU/USD), Bitcoin (BTC), and Ethereum (ETH).",
+  "description": "Live 15m + 1H/4H trading signals (Entry, TP1, TP2, Stop-Loss), custom crypto watchlist, and paper trading simulator.",
+  "lang": "en",
+  "dir": "ltr",
   "start_url": "./index.html",
   "scope": "./",
   "display": "standalone",
+  "display_override": ["standalone", "minimal-ui"],
   "orientation": "portrait",
-  "background_color": "#0b0e13",
-  "theme_color": "#0b0e13",
+  "background_color": "#000000",
+  "theme_color": "#000000",
+  "prefer_related_applications": false,
   "icons": [
     {
       "src": "./icons/icon-192.png",
       "sizes": "192x192",
       "type": "image/png",
-      "purpose": "any maskable"
+      "purpose": "any"
     },
     {
       "src": "./icons/icon-512.png",
       "sizes": "512x512",
       "type": "image/png",
-      "purpose": "any maskable"
+      "purpose": "any"
+    },
+    {
+      "src": "./icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ],
+  "shortcuts": [
+    {
+      "name": "Gold Signals",
+      "short_name": "Gold",
+      "url": "./index.html?asset=XAUUSD",
+      "icons": [{ "src": "./icons/icon-192.png", "sizes": "192x192", "type": "image/png" }]
+    },
+    {
+      "name": "BTC Signals",
+      "short_name": "BTC",
+      "url": "./index.html?asset=BTCUSD",
+      "icons": [{ "src": "./icons/icon-192.png", "sizes": "192x192", "type": "image/png" }]
+    },
+    {
+      "name": "Paper Trade",
+      "short_name": "Trade",
+      "url": "./index.html?tab=trade",
+      "icons": [{ "src": "./icons/icon-192.png", "sizes": "192x192", "type": "image/png" }]
     }
   ],
   "categories": ["finance", "utilities"]
