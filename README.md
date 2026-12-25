@@ -5,6 +5,7 @@ A tiny (~150 KB total), battery-conscious iOS/Android PWA that delivers **15m in
 - **Gold (XAU / USD)** — live via Binance `PAXGUSDT` (spot gold proxy)
 - **Bitcoin (BTC / USD)** — live via Binance `BTCUSDT`
 - **Ethereum (ETH / USD)** — live via Binance `ETHUSDT`
+- **Any Custom Crypto (up to 12 total)** — tap **`+ Add`** to add any Binance Spot ticker (e.g., `SOL`, `XRP`, `DOGE`, `PEPE`, `SUI`, `BNB`, `AVAX`, `LINK`) with automatic validation, micro-cap decimal formatting, live signals, and paper trading.
 
 ## What's Inside
 1. **15m + 1H + 4H Trend Filter (`engine.js`)**

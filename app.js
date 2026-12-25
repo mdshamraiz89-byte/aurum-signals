@@ -6,6 +6,8 @@
   const MAX_ALERTS = 10;
   const MAX_HISTORY = 100;
   const ASSETS = window.MarketFeed.ASSETS;
+  const POPULAR_COINS = window.MarketFeed.POPULAR_COINS || [];
+  const MAX_ASSETS = window.MarketFeed.MAX_ASSETS || 12;
 
   const DEFAULT_SETTINGS = {
     slMult: 1.5,
@@ -37,6 +39,7 @@
           positions: Array.isArray(parsed.positions) ? parsed.positions : [],
           history: Array.isArray(parsed.history) ? parsed.history.slice(0, MAX_HISTORY) : [],
           alerts: Array.isArray(parsed.alerts) ? parsed.alerts.slice(0, MAX_ALERTS) : [],
+          customAssets: Array.isArray(parsed.customAssets) ? parsed.customAssets : [],
           settings: { ...DEFAULT_SETTINGS, ...(parsed.settings || {}) }
         };
       }
@@ -46,6 +49,7 @@
       positions: [],
       history: [],
       alerts: [],
+      customAssets: [],
       settings: { ...DEFAULT_SETTINGS }
     };
   }
@@ -81,6 +85,17 @@
 
   const $ = (id) => document.getElementById(id);
 
+  function getAsset(id) {
+    return ASSETS.find((a) => a.id === id) || ASSETS[0];
+  }
+
+  function decimalsFor(assetOrId, priceHint = null) {
+    const asset = typeof assetOrId === 'string' ? ASSETS.find((a) => a.id === assetOrId) : assetOrId;
+    if (asset && typeof asset.decimals === 'number') return asset.decimals;
+    if (priceHint !== null) return window.MarketFeed.inferDecimals(priceHint);
+    return 2;
+  }
+
   function fmtMoney(v, decimals = 2) {
     const abs = Math.abs(v);
     const str = abs.toLocaleString('en-US', {
@@ -97,11 +112,24 @@
     })}`;
   }
 
-  function fmtPrice(v, decimals = 2) {
-    return `$${Number(v).toLocaleString('en-US', {
-      minimumFractionDigits: decimals,
-      maximumFractionDigits: decimals
+  function fmtPrice(v, decimals = null) {
+    const num = Number(v);
+    const d = decimals !== null ? decimals : window.MarketFeed.inferDecimals(num);
+    return `$${num.toLocaleString('en-US', {
+      minimumFractionDigits: d,
+      maximumFractionDigits: d
     })}`;
+  }
+
+  function fmtCompactNum(v) {
+    const num = Number(v);
+    if (!Number.isFinite(num)) return '—';
+    if (num >= 10000) return num.toFixed(0);
+    if (num >= 100) return num.toFixed(1);
+    if (num >= 1) return num.toFixed(2);
+    if (num >= 0.01) return num.toFixed(4);
+    if (num >= 0.0001) return num.toFixed(6);
+    return num.toFixed(8).replace(/0+$/, '');
   }
 
   function fmtTime(ts) {
@@ -134,7 +162,6 @@
       gain.connect(ctx.destination);
       osc.start();
       osc.stop(ctx.currentTime + 0.25);
-      // Close AudioContext so iOS audio hardware sleeps immediately
       setTimeout(() => ctx.close().catch(() => {}), 360);
     } catch (_) {}
   }
@@ -190,10 +217,6 @@
     }
   }
 
-  function getAsset(id) {
-    return ASSETS.find((a) => a.id === id) || ASSETS[0];
-  }
-
   function badgeClass(action) {
     if (action.includes('BUY') || action === 'BULL') return 'tag-bull';
     if (action.includes('SELL') || action === 'BEAR') return 'tag-bear';
@@ -243,25 +266,24 @@
       if (!sig) continue;
       signals[asset.id] = sig;
 
-      // Detect 1H/4H trend flip for Telegram
       const htfKey = `${sig.mtf.h1.trend}/${sig.mtf.h4.trend}`;
       const prevHtf = lastHTFTrends[asset.id];
       if (prevHtf && prevHtf !== htfKey) {
         if (state.settings.tgHtf && state.settings.tgEnabled) {
           sendTelegramAlert(
-            `<b>${asset.display} HTF Trend Flip</b>\n1H: ${sig.mtf.h1.trend} · 4H: ${sig.mtf.h4.trend}\nExit Guidance: ${sig.mtf.exitBias}\nPrice: ${fmtPrice(sig.price)}`
+            `<b>${asset.display} HTF Trend Flip</b>\n1H: ${sig.mtf.h1.trend} · 4H: ${sig.mtf.h4.trend}\nExit Guidance: ${sig.mtf.exitBias}\nPrice: ${fmtPrice(sig.price, asset.decimals)}`
           );
         }
       }
       lastHTFTrends[asset.id] = htfKey;
 
-      // Detect 15m signal transitions
       const prevAction = lastSignalActions[asset.id];
       if (prevAction && prevAction !== sig.action && sig.action !== 'WAIT') {
         state.alerts.unshift({
           id: `${asset.id}-${Date.now()}`,
           assetId: asset.id,
           shortName: asset.shortName,
+          decimals: asset.decimals,
           action: sig.action,
           price: sig.price,
           tp1: sig.tp1,
@@ -278,16 +300,16 @@
           playChime(sig.action.includes('BUY'));
           maybeNotify(
             `${asset.shortName}: ${sig.action} (${sig.confidence}%)`,
-            `1H ${sig.mtf.h1.trend} · 4H ${sig.mtf.h4.trend} | E ${fmtPrice(sig.entry)} TP1 ${fmtPrice(sig.tp1)} SL ${fmtPrice(sig.sl)}`
+            `1H ${sig.mtf.h1.trend} · 4H ${sig.mtf.h4.trend} | E ${fmtPrice(sig.entry, asset.decimals)} TP1 ${fmtPrice(sig.tp1, asset.decimals)} SL ${fmtPrice(sig.sl, asset.decimals)}`
           );
           if (state.settings.tgStrong) {
             sendTelegramAlert(
               `<b>${asset.display} — ${sig.action} (${sig.confidence}%)</b>\n` +
               `Timeframes: 15m · 1H ${sig.mtf.h1.trend} · 4H ${sig.mtf.h4.trend}\n` +
-              `Entry: <code>${fmtPrice(sig.entry)}</code>\n` +
-              `TP1: <code>${fmtPrice(sig.tp1)}</code> (1:${sig.rr1.toFixed(2)})\n` +
-              `TP2: <code>${fmtPrice(sig.tp2)}</code> (1:${sig.rr2.toFixed(2)})\n` +
-              `SL: <code>${fmtPrice(sig.sl)}</code> (${sig.riskPct.toFixed(2)}% risk)`,
+              `Entry: <code>${fmtPrice(sig.entry, asset.decimals)}</code>\n` +
+              `TP1: <code>${fmtPrice(sig.tp1, asset.decimals)}</code> (1:${sig.rr1.toFixed(2)})\n` +
+              `TP2: <code>${fmtPrice(sig.tp2, asset.decimals)}</code> (1:${sig.rr2.toFixed(2)})\n` +
+              `SL: <code>${fmtPrice(sig.sl, asset.decimals)}</code> (${sig.riskPct.toFixed(2)}% risk)`,
               {
                 payload: {
                   type: 'STRONG_SIGNAL',
@@ -304,13 +326,14 @@
               }
             );
           }
-          showToast(`${asset.shortName} ${sig.action} @ ${fmtPrice(sig.entry)}`);
+          showToast(`${asset.shortName} ${sig.action} @ ${fmtPrice(sig.entry, asset.decimals)}`);
         }
       } else if (!prevAction && state.alerts.length < 3) {
         state.alerts.push({
           id: `${asset.id}-init`,
           assetId: asset.id,
           shortName: asset.shortName,
+          decimals: asset.decimals,
           action: sig.action,
           price: sig.price,
           tp1: sig.tp1,
@@ -345,6 +368,7 @@
       }
       if (hit) {
         const pnl = getUnrealizedPnL(pos, hit.exitPrice);
+        const dec = decimalsFor(pos.assetId, pos.entry);
         state.cash += pnl;
         state.history.unshift({
           ...pos,
@@ -357,7 +381,7 @@
         if (state.settings.tgTpSl) {
           sendTelegramAlert(
             `<b>${pos.shortName} ${hit.reason} (${pos.side})</b>\n` +
-            `Entry: <code>${fmtPrice(pos.entry)}</code> → Exit: <code>${fmtPrice(hit.exitPrice)}</code>\n` +
+            `Entry: <code>${fmtPrice(pos.entry, dec)}</code> → Exit: <code>${fmtPrice(hit.exitPrice, dec)}</code>\n` +
             `P&amp;L: <b>${fmtSignedMoney(pnl)}</b>`
           );
         }
@@ -407,6 +431,162 @@
         renderAll();
       });
     });
+  }
+
+  function renderTicketAssets() {
+    const wrap = $('ticket-asset-seg');
+    if (!wrap) return;
+    wrap.innerHTML = ASSETS.map((a) =>
+      `<button data-asset="${a.id}" class="${a.id === ticketAssetId ? 'active' : ''}">${a.shortName}</button>`
+    ).join('');
+    wrap.querySelectorAll('button').forEach((b) => {
+      b.addEventListener('click', () => syncTicketFromSignal(b.dataset.asset));
+    });
+  }
+
+  function renderHistoryFilters() {
+    const wrap = $('history-filters');
+    if (!wrap) return;
+    const baseFilters = [
+      { id: 'ALL', label: 'All' },
+      { id: 'WIN', label: 'Wins' },
+      { id: 'LOSS', label: 'Losses' },
+      ...ASSETS.map((a) => ({ id: a.id, label: a.shortName }))
+    ];
+    if (!baseFilters.some((f) => f.id === historyFilter)) historyFilter = 'ALL';
+    wrap.innerHTML = baseFilters.map((f) =>
+      `<button class="chip-toggle ${historyFilter === f.id ? 'active' : ''}" data-filter="${f.id}">${f.label}</button>`
+    ).join('');
+    wrap.querySelectorAll('button').forEach((b) => {
+      b.addEventListener('click', () => {
+        historyFilter = b.dataset.filter;
+        renderHistory();
+      });
+    });
+  }
+
+  function renderWatchlistManager() {
+    const el = $('watchlist-items');
+    const countEl = $('wl-count');
+    if (countEl) countEl.textContent = ASSETS.length;
+    if (!el) return;
+
+    el.innerHTML = ASSETS.map((a) => {
+      const sig = signals[a.id];
+      const hasOpen = state.positions.some((p) => p.assetId === a.id);
+      return `
+        <div class="wl-row">
+          <div class="wl-left">
+            <div class="wl-title">${a.shortName} <span class="muted">· ${a.symbol}</span></div>
+            <div class="wl-sub num">${sig ? fmtPrice(sig.price, a.decimals) : '—'} · ${a.name}${hasOpen ? ' · Open trade' : ''}</div>
+          </div>
+          ${a.builtin
+            ? '<span class="muted">Default</span>'
+            : `<button class="chip-toggle danger-chip" data-remove-asset="${a.id}">Remove</button>`
+          }
+        </div>
+      `;
+    }).join('');
+
+    el.querySelectorAll('[data-remove-asset]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const id = btn.dataset.removeAsset;
+        const asset = getAsset(id);
+        if (state.positions.some((p) => p.assetId === id)) {
+          showToast(`Close open ${asset.shortName} position before removing`);
+          return;
+        }
+        window.MarketFeed && feed.removeAsset(id);
+        state.customAssets = state.customAssets.filter((c) => c.id !== id && c.symbol !== id);
+        delete signals[id];
+        delete lastSignalActions[id];
+        delete lastHTFTrends[id];
+        if (selectedAssetId === id) selectedAssetId = ASSETS[0].id;
+        if (ticketAssetId === id) ticketAssetId = ASSETS[0].id;
+        saveState();
+        syncTicketFromSignal(ticketAssetId);
+        renderAll();
+        showToast(`Removed ${asset.shortName} from watchlist`);
+      });
+    });
+  }
+
+  function renderPopularCoins() {
+    const grid = $('popular-coins-grid');
+    if (!grid) return;
+    grid.innerHTML = POPULAR_COINS.map((c) => {
+      const exists = ASSETS.some((a) => a.symbol === `${c.symbol}USDT` || a.shortName === c.symbol);
+      return `<button type="button" class="pop-chip" data-pop-sym="${c.symbol}" data-pop-name="${c.name}" data-pop-seed="${c.seed}" ${exists ? 'disabled' : ''}>${exists ? '✓ ' : '+ '}${c.symbol}</button>`;
+    }).join('');
+    grid.querySelectorAll('.pop-chip').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        handleAddCoin(btn.dataset.popSym, btn.dataset.popName, Number(btn.dataset.popSeed));
+      });
+    });
+  }
+
+  function openAddCoinModal() {
+    $('add-coin-msg').textContent = '';
+    $('add-coin-msg').className = 'modal-msg';
+    $('inp-coin-symbol').value = '';
+    $('inp-coin-name').value = '';
+    $('inp-coin-price').value = '';
+    renderPopularCoins();
+    $('add-coin-modal').classList.add('open');
+    setTimeout(() => $('inp-coin-symbol').focus(), 100);
+  }
+
+  function closeAddCoinModal() {
+    $('add-coin-modal').classList.remove('open');
+  }
+
+  async function handleAddCoin(rawSymbol, customName = '', fallbackPrice = 0) {
+    const msgEl = $('add-coin-msg');
+    const submitBtn = $('btn-submit-coin');
+    msgEl.className = 'modal-msg';
+    msgEl.textContent = 'Validating on Binance & fetching 15m/1H/4H data…';
+    submitBtn.disabled = true;
+
+    const res = await feed.validateAndAddAsset(rawSymbol, { customName, fallbackPrice });
+    submitBtn.disabled = false;
+
+    if (!res.ok) {
+      msgEl.className = 'modal-msg err';
+      msgEl.textContent = res.error;
+      return;
+    }
+
+    const asset = res.asset;
+    state.customAssets.push({
+      id: asset.id,
+      symbol: asset.symbol,
+      display: asset.display,
+      name: asset.name,
+      shortName: asset.shortName,
+      decimals: asset.decimals,
+      seedPrice: asset.seedPrice,
+      note: asset.note
+    });
+    saveState();
+
+    selectedAssetId = asset.id;
+    ticketAssetId = asset.id;
+    hoverIdx = null;
+    computeSignals([asset.id]);
+    syncTicketFromSignal(asset.id);
+    renderPopularCoins();
+    renderAll();
+
+    msgEl.className = 'modal-msg ok';
+    msgEl.textContent = res.simulated
+      ? `Added ${asset.shortName} (demo mode — offline)`
+      : `Added ${asset.display} @ ${fmtPrice(asset.seedPrice, asset.decimals)}`;
+
+    showToast(`Added ${asset.shortName} to watchlist`);
+    setTimeout(() => {
+      closeAddCoinModal();
+      if (activeTab !== 'signals') $('tab-signals').click();
+    }, 650);
   }
 
   function cssVar(name) {
@@ -461,7 +641,7 @@
     if (!candles.length || !sig) return;
 
     const padLeft = 4;
-    const padRight = 68;
+    const padRight = sig.price < 0.01 ? 82 : 70;
     const padTop = 14;
     const padBottom = 22;
     const plotW = width - padLeft - padRight;
@@ -519,7 +699,7 @@
       ctx.lineTo(width - padRight + 4, y);
       ctx.stroke();
       ctx.fillStyle = cMuted;
-      ctx.fillText(p.toLocaleString('en-US', { maximumFractionDigits: p > 10000 ? 0 : 1 }), width - padRight + 8, y);
+      ctx.fillText(fmtCompactNum(p), width - padRight + 7, y);
     }
 
     const volH = plotH * 0.18;
@@ -575,6 +755,7 @@
         { label: 'ENT', price: sig.entry, color: cGold, dash: [2, 3], alpha: 0.9 },
         { label: 'SL', price: sig.sl, color: cBear, dash: [5, 3], alpha: 1 }
       ];
+      const pillW = padRight - 8;
       for (const lv of levelsToDraw) {
         const y = yOf(lv.price);
         if (y < padTop - 6 || y > padTop + plotH + 6) continue;
@@ -589,20 +770,15 @@
         ctx.stroke();
         ctx.restore();
 
-        const pillW = 60;
         const pillH = 15;
         const px = width - padRight + 5;
         ctx.fillStyle = lv.color;
         roundRect(ctx, px, y - pillH / 2, pillW, pillH, 4);
         ctx.fill();
         ctx.fillStyle = lv.label === 'SL' ? '#ffffff' : '#0b0e13';
-        ctx.font = 'bold 9px "SF Mono", ui-monospace, Menlo, monospace';
+        ctx.font = 'bold 8.5px "SF Mono", ui-monospace, Menlo, monospace';
         ctx.textAlign = 'center';
-        ctx.fillText(
-          `${lv.label} ${lv.price.toFixed(lv.price > 10000 ? 0 : 1)}`,
-          px + pillW / 2,
-          y + 0.5
-        );
+        ctx.fillText(`${lv.label} ${fmtCompactNum(lv.price)}`, px + pillW / 2, y + 0.5);
       }
     }
 
@@ -641,10 +817,10 @@
       ctx.stroke();
 
       $('chart-ohlc').textContent =
-        `${fmtTime(c.time)}  O ${c.open.toFixed(2)}  H ${c.high.toFixed(2)}  L ${c.low.toFixed(2)}  C ${c.close.toFixed(2)}`;
+        `${fmtTime(c.time)}  O ${fmtCompactNum(c.open)}  H ${fmtCompactNum(c.high)}  L ${fmtCompactNum(c.low)}  C ${fmtCompactNum(c.close)}`;
     } else {
       $('chart-ohlc').textContent =
-        `RSI ${sig.rsi.toFixed(1)}  ·  EMA9 ${sig.ema9Value.toFixed(1)}  ·  EMA21 ${sig.ema21Value.toFixed(1)}`;
+        `RSI ${sig.rsi.toFixed(1)}  ·  EMA9 ${fmtCompactNum(sig.ema9Value)}  ·  EMA21 ${fmtCompactNum(sig.ema21Value)}`;
     }
   }
 
@@ -653,18 +829,17 @@
     const sig = signals[selectedAssetId];
     if (!sig) return;
 
+    const dec = asset.decimals;
     const chg = getAsset24hChange(selectedAssetId);
-    $('chart-price').textContent = fmtPrice(sig.price, asset.decimals);
+    $('chart-price').textContent = fmtPrice(sig.price, dec);
     const deltaEl = $('chart-delta');
     deltaEl.textContent = `${chg >= 0 ? '+' : ''}${chg.toFixed(2)}% (24h)`;
     deltaEl.className = `delta-badge num ${chg >= 0 ? 'tag-bull' : 'tag-bear'}`;
-    $('chart-atr').textContent = `ATR ${fmtPrice(sig.atr, asset.decimals)} (${sig.atrPct.toFixed(2)}%)`;
+    $('chart-atr').textContent = `ATR ${fmtPrice(sig.atr, dec)} (${sig.atrPct.toFixed(2)}%)`;
 
     $('sig-subtitle').textContent = `${asset.display} · 15m ${asset.note}`;
     const badge = $('sig-badge');
-    badge.textContent = sig.action === 'WAIT' && sig.mtf.status === 'filtered'
-      ? `WAIT (MTF)`
-      : sig.action;
+    badge.textContent = sig.action === 'WAIT' && sig.mtf.status === 'filtered' ? 'WAIT (MTF)' : sig.action;
     badge.className = `signal-badge ${badgeClass(sig.action)}`;
     $('sig-conf').textContent = `${sig.confidence}% confidence`;
 
@@ -680,7 +855,6 @@
       ? 'var(--bear)'
       : 'var(--warn)';
 
-    // MTF 15m / 1H / 4H Alignment Chips
     const c15 = sig.rawAction.includes('BUY') ? 'pos' : sig.rawAction.includes('SELL') ? 'neg' : '';
     const m15 = $('mtf-15m');
     m15.textContent = shortBadge(sig.rawAction);
@@ -701,13 +875,13 @@
     note.textContent = sig.mtf.message;
     note.className = `mtf-note ${sig.mtf.status === 'filtered' ? 'warn' : sig.mtf.status === 'aligned' && sig.action !== 'WAIT' ? 'ok' : ''}`;
 
-    $('lvl-entry').textContent = fmtPrice(sig.entry, asset.decimals);
+    $('lvl-entry').textContent = fmtPrice(sig.entry, dec);
     $('lvl-entry-sub').textContent = `${sig.side} bias`;
-    $('lvl-tp1').textContent = fmtPrice(sig.tp1, asset.decimals);
+    $('lvl-tp1').textContent = fmtPrice(sig.tp1, dec);
     $('lvl-rr1').textContent = `1 : ${sig.rr1.toFixed(2)} R`;
-    $('lvl-tp2').textContent = fmtPrice(sig.tp2, asset.decimals);
+    $('lvl-tp2').textContent = fmtPrice(sig.tp2, dec);
     $('lvl-rr2').textContent = `1 : ${sig.rr2.toFixed(2)} R`;
-    $('lvl-sl').textContent = fmtPrice(sig.sl, asset.decimals);
+    $('lvl-sl').textContent = fmtPrice(sig.sl, dec);
     $('lvl-sl-sub').textContent = `${sig.riskPct.toFixed(2)}% risk`;
     $('sig-updated').textContent = `Updated ${fmtTime(Date.now())}`;
 
@@ -729,43 +903,45 @@
     }).join('');
 
     $('alert-log').innerHTML = state.alerts.length
-      ? state.alerts.slice(0, 8).map((a) => `
-          <div class="alert-item">
-            <div>
-              <div><strong>${a.shortName}</strong> · <span class="${a.action.includes('BUY') ? 'pos' : a.action.includes('SELL') ? 'neg' : ''}">${a.action}</span> (${a.confidence}%) ${a.h1 ? `<span class="muted">1H:${a.h1[0]} 4H:${a.h4[0]}</span>` : ''}</div>
-              <div class="alert-meta num">Entry ${fmtPrice(a.price)} · TP1 ${fmtPrice(a.tp1)} · SL ${fmtPrice(a.sl)}</div>
+      ? state.alerts.slice(0, 8).map((a) => {
+          const ad = decimalsFor(a.assetId, a.price);
+          return `
+            <div class="alert-item">
+              <div>
+                <div><strong>${a.shortName}</strong> · <span class="${a.action.includes('BUY') ? 'pos' : a.action.includes('SELL') ? 'neg' : ''}">${a.action}</span> (${a.confidence}%) ${a.h1 ? `<span class="muted">1H:${a.h1[0]} 4H:${a.h4[0]}</span>` : ''}</div>
+                <div class="alert-meta num">Entry ${fmtPrice(a.price, ad)} · TP1 ${fmtPrice(a.tp1, ad)} · SL ${fmtPrice(a.sl, ad)}</div>
+              </div>
+              <span class="muted num">${fmtTime(a.time)}</span>
             </div>
-            <span class="muted num">${fmtTime(a.time)}</span>
-          </div>
-        `).join('')
+          `;
+        }).join('')
       : '<div class="empty-state">Watching 15m + 1H/4H candles for aligned signals…</div>';
   }
 
   function syncTicketFromSignal(assetId = ticketAssetId, sideOverride = null) {
     const asset = getAsset(assetId);
-    const sig = signals[assetId];
+    const sig = signals[asset.id];
     if (!sig) return;
-    ticketAssetId = assetId;
+    ticketAssetId = asset.id;
     ticketSide = sideOverride || sig.side;
 
-    document.querySelectorAll('#ticket-asset-seg button').forEach((b) =>
-      b.classList.toggle('active', b.dataset.asset === ticketAssetId)
-    );
+    renderTicketAssets();
     document.querySelectorAll('#ticket-side-seg button').forEach((b) =>
       b.classList.toggle('active', b.dataset.side === ticketSide)
     );
 
+    const dec = asset.decimals;
     const riskDist = Math.abs(sig.entry - sig.sl);
-    $('inp-entry').value = sig.entry.toFixed(asset.decimals);
+    $('inp-entry').value = sig.entry.toFixed(dec);
     if (ticketSide === sig.side) {
-      $('inp-sl').value = sig.sl.toFixed(asset.decimals);
-      $('inp-tp').value = sig.tp1.toFixed(asset.decimals);
+      $('inp-sl').value = sig.sl.toFixed(dec);
+      $('inp-tp').value = sig.tp1.toFixed(dec);
     } else if (ticketSide === 'LONG') {
-      $('inp-sl').value = (sig.entry - riskDist).toFixed(asset.decimals);
-      $('inp-tp').value = (sig.entry + riskDist * (state.settings.tp1Mult / state.settings.slMult)).toFixed(asset.decimals);
+      $('inp-sl').value = (sig.entry - riskDist).toFixed(dec);
+      $('inp-tp').value = (sig.entry + riskDist * (state.settings.tp1Mult / state.settings.slMult)).toFixed(dec);
     } else {
-      $('inp-sl').value = (sig.entry + riskDist).toFixed(asset.decimals);
-      $('inp-tp').value = (sig.entry - riskDist * (state.settings.tp1Mult / state.settings.slMult)).toFixed(asset.decimals);
+      $('inp-sl').value = (sig.entry + riskDist).toFixed(dec);
+      $('inp-tp').value = (sig.entry - riskDist * (state.settings.tp1Mult / state.settings.slMult)).toFixed(dec);
     }
     updateTicketCalculations();
   }
@@ -788,7 +964,8 @@
     const rr = riskPerUnit > 0 ? rewardPerUnit / riskPerUnit : 0;
 
     const asset = getAsset(ticketAssetId);
-    $('calc-qty').textContent = qty > 0 ? `${qty.toFixed(4)} ${asset.unit}` : '—';
+    const qtyStr = qty >= 1000 ? qty.toLocaleString('en-US', { maximumFractionDigits: 0 }) : qty >= 1 ? qty.toFixed(2) : qty.toFixed(4);
+    $('calc-qty').textContent = qty > 0 ? `${qtyStr} ${asset.unit}` : '—';
     $('calc-margin').textContent = margin > 0 ? fmtMoney(margin) : '—';
     $('calc-rr').textContent = rr > 0 ? `1 : ${rr.toFixed(2)}` : '—';
 
@@ -815,6 +992,7 @@
     reEl.className = `stat-v num ${realized >= 0 ? 'pos' : 'neg'}`;
     $('ticket-avail').textContent = `Cash: ${fmtMoney(state.cash)}`;
     $('open-count').textContent = state.positions.length;
+    renderTicketAssets();
 
     const navBadge = $('nav-open-badge');
     navBadge.textContent = state.positions.length;
@@ -829,6 +1007,7 @@
     list.innerHTML = state.positions.map((pos) => {
       const sig = signals[pos.assetId];
       const mark = sig ? sig.price : pos.entry;
+      const dec = decimalsFor(pos.assetId, pos.entry);
       const pnl = getUnrealizedPnL(pos, mark);
       const pct = pos.margin > 0 ? (pnl / pos.margin) * 100 : 0;
       const totalSpan = Math.abs(pos.tp - pos.sl) || 1;
@@ -840,6 +1019,7 @@
         (pos.side === 'LONG' && sig.mtf.exitBias === 'EXIT LONGS') ||
         (pos.side === 'SHORT' && sig.mtf.exitBias === 'EXIT SHORTS')
       );
+      const qtyStr = pos.qty >= 1000 ? pos.qty.toLocaleString('en-US', { maximumFractionDigits: 0 }) : pos.qty >= 1 ? pos.qty.toFixed(2) : pos.qty.toFixed(4);
 
       return `
         <div class="pos-card">
@@ -854,11 +1034,11 @@
             </div>
           </div>
           <div class="pos-levels num">
-            <div>Entry<strong>${fmtPrice(pos.entry)}</strong></div>
-            <div>Mark<strong>${fmtPrice(mark)}</strong></div>
-            <div>Size<strong>${pos.qty.toFixed(4)}</strong></div>
-            <div>SL<strong class="neg">${fmtPrice(pos.sl)}</strong></div>
-            <div>TP<strong class="pos">${fmtPrice(pos.tp)}</strong></div>
+            <div>Entry<strong>${fmtPrice(pos.entry, dec)}</strong></div>
+            <div>Mark<strong>${fmtPrice(mark, dec)}</strong></div>
+            <div>Size<strong>${qtyStr}</strong></div>
+            <div>SL<strong class="neg">${fmtPrice(pos.sl, dec)}</strong></div>
+            <div>TP<strong class="pos">${fmtPrice(pos.tp, dec)}</strong></div>
             <div>Risk<strong>${fmtMoney(pos.riskAmt)}</strong></div>
           </div>
           <div class="progress-track">
@@ -907,6 +1087,7 @@
   }
 
   function renderHistory() {
+    renderHistoryFilters();
     const h = state.history;
     const wins = h.filter((t) => t.pnl > 0);
     const losses = h.filter((t) => t.pnl <= 0);
@@ -949,19 +1130,22 @@
       return;
     }
 
-    list.innerHTML = filtered.map((t) => `
-      <div class="alert-item">
-        <div>
+    list.innerHTML = filtered.map((t) => {
+      const dec = decimalsFor(t.assetId, t.entry);
+      return `
+        <div class="alert-item">
           <div>
-            <strong>${t.shortName}</strong>
-            <span class="asset-tag ${t.side === 'LONG' ? 'tag-bull' : 'tag-bear'}">${t.side}</span>
-            <span class="muted">${t.reason}</span>
+            <div>
+              <strong>${t.shortName}</strong>
+              <span class="asset-tag ${t.side === 'LONG' ? 'tag-bull' : 'tag-bear'}">${t.side}</span>
+              <span class="muted">${t.reason}</span>
+            </div>
+            <div class="alert-meta num">${fmtPrice(t.entry, dec)} → ${fmtPrice(t.exitPrice, dec)} · ${fmtTime(t.closedAt)}</div>
           </div>
-          <div class="alert-meta num">${fmtPrice(t.entry)} → ${fmtPrice(t.exitPrice)} · ${fmtTime(t.closedAt)}</div>
+          <div class="num strong ${t.pnl >= 0 ? 'pos' : 'neg'}">${fmtSignedMoney(t.pnl)}</div>
         </div>
-        <div class="num strong ${t.pnl >= 0 ? 'pos' : 'neg'}">${fmtSignedMoney(t.pnl)}</div>
-      </div>
-    `).join('');
+      `;
+    }).join('');
   }
 
   function renderEquityCurve(curve) {
@@ -1035,6 +1219,7 @@
     } else if (activeTab === 'history') {
       renderHistory();
     } else {
+      renderWatchlistManager();
       const navBadge = $('nav-open-badge');
       navBadge.textContent = state.positions.length;
       navBadge.hidden = state.positions.length === 0;
@@ -1088,6 +1273,22 @@
       });
     });
 
+    // Add Custom Crypto modal
+    $('btn-open-add-coin').addEventListener('click', openAddCoinModal);
+    $('btn-settings-add-coin').addEventListener('click', openAddCoinModal);
+    $('btn-close-add-coin').addEventListener('click', closeAddCoinModal);
+    $('add-coin-modal').addEventListener('click', (e) => {
+      if (e.target === $('add-coin-modal')) closeAddCoinModal();
+    });
+    $('form-add-coin').addEventListener('submit', (e) => {
+      e.preventDefault();
+      handleAddCoin(
+        $('inp-coin-symbol').value.trim(),
+        $('inp-coin-name').value.trim(),
+        Number($('inp-coin-price').value) || 0
+      );
+    });
+
     $('btn-theme').addEventListener('click', () => {
       state.settings.theme = state.settings.theme === 'dark' ? 'light' : 'dark';
       applyThemeAndPower();
@@ -1113,9 +1314,11 @@
 
     const canvas = $('candle-chart');
     const handlePointer = (clientX) => {
+      const sig = signals[selectedAssetId];
+      const padRight = sig && sig.price < 0.01 ? 82 : 70;
       const rect = canvas.getBoundingClientRect();
       const visibleCount = rect.width < 420 ? 44 : 60;
-      const plotW = rect.width - 72;
+      const plotW = rect.width - padRight - 4;
       const rel = clientX - rect.left - 4;
       if (rel < 0 || rel > plotW) { hoverIdx = null; renderCandleChart(); return; }
       hoverIdx = Math.max(0, Math.min(visibleCount - 1, Math.floor((rel / plotW) * visibleCount)));
@@ -1137,11 +1340,12 @@
       const asset = getAsset(selectedAssetId);
       const sig = signals[selectedAssetId];
       if (!sig) return;
+      const d = asset.decimals;
       const text =
         `${asset.display} (15m) — ${sig.action} (${sig.confidence}%)\n` +
         `HTF: 1H ${sig.mtf.h1.trend} · 4H ${sig.mtf.h4.trend} · Exit: ${sig.mtf.exitBias}\n` +
-        `Entry: ${fmtPrice(sig.entry)}\nTP1: ${fmtPrice(sig.tp1)} (1:${sig.rr1.toFixed(2)})\n` +
-        `TP2: ${fmtPrice(sig.tp2)} (1:${sig.rr2.toFixed(2)})\nSL: ${fmtPrice(sig.sl)}`;
+        `Entry: ${fmtPrice(sig.entry, d)}\nTP1: ${fmtPrice(sig.tp1, d)} (1:${sig.rr1.toFixed(2)})\n` +
+        `TP2: ${fmtPrice(sig.tp2, d)} (1:${sig.rr2.toFixed(2)})\nSL: ${fmtPrice(sig.sl, d)}`;
       try {
         await navigator.clipboard.writeText(text);
         showToast('Signal levels copied');
@@ -1150,9 +1354,6 @@
       }
     });
 
-    document.querySelectorAll('#ticket-asset-seg button').forEach((b) => {
-      b.addEventListener('click', () => syncTicketFromSignal(b.dataset.asset));
-    });
     document.querySelectorAll('#ticket-side-seg button').forEach((b) => {
       b.addEventListener('click', () => syncTicketFromSignal(ticketAssetId, b.dataset.side));
     });
@@ -1207,25 +1408,15 @@
       state.settings.riskPct = riskPct;
       saveState();
       playChime(ticketSide === 'LONG');
-      showToast(`Opened ${ticketSide} ${asset.shortName} @ ${fmtPrice(entry)}`);
+      showToast(`Opened ${ticketSide} ${asset.shortName} @ ${fmtPrice(entry, asset.decimals)}`);
       renderPortfolio();
-    });
-
-    document.querySelectorAll('#history-filters button').forEach((b) => {
-      b.addEventListener('click', () => {
-        historyFilter = b.dataset.filter;
-        document.querySelectorAll('#history-filters button').forEach((x) =>
-          x.classList.toggle('active', x === b)
-        );
-        renderHistory();
-      });
     });
 
     $('btn-export-csv').addEventListener('click', () => {
       if (!state.history.length) { showToast('No closed trades to export'); return; }
       const header = 'Asset,Side,Entry,Exit,Qty,Reason,PnL,ClosedAt\n';
       const rows = state.history.map((t) =>
-        `${t.shortName},${t.side},${t.entry},${t.exitPrice},${t.qty.toFixed(4)},${t.reason},${t.pnl.toFixed(2)},${new Date(t.closedAt).toISOString()}`
+        `${t.shortName},${t.side},${t.entry},${t.exitPrice},${t.qty},${t.reason},${t.pnl.toFixed(2)},${new Date(t.closedAt).toISOString()}`
       ).join('\n');
       const blob = new Blob([header + rows], { type: 'text/csv' });
       const url = URL.createObjectURL(blob);
@@ -1236,7 +1427,6 @@
       URL.revokeObjectURL(url);
     });
 
-    // Settings
     const bindRange = (id, valId, key, suffix) => {
       const el = $(id);
       el.value = state.settings[key];
@@ -1263,7 +1453,6 @@
       showToast(`MTF filter set to ${e.target.options[e.target.selectedIndex].text}`);
     });
 
-    // Telegram bindings
     $('set-tg-enabled').checked = state.settings.tgEnabled;
     $('set-tg-token').value = state.settings.tgToken;
     $('set-tg-chat').value = state.settings.tgChat;
@@ -1294,9 +1483,10 @@
     $('btn-tg-test').addEventListener('click', async () => {
       saveTg();
       $('tg-status').textContent = 'Sending test alert…';
+      const asset = getAsset(selectedAssetId);
       const sig = signals[selectedAssetId];
       const res = await sendTelegramAlert(
-        `<b>Aurum Signals — Test Alert</b>\nGold/BTC/ETH 15m + 1H/4H filter active.\nSample (${selectedAssetId}): ${sig ? `${sig.action} @ ${fmtPrice(sig.entry)}` : 'Ready'}`,
+        `<b>Aurum Signals — Test Alert</b>\nWatchlist (${ASSETS.length}): ${ASSETS.map((a) => a.shortName).join(', ')}\nSample (${asset.shortName}): ${sig ? `${sig.action} @ ${fmtPrice(sig.entry, asset.decimals)}` : 'Ready'}`,
         { force: true }
       );
       if (res.ok) {
@@ -1310,7 +1500,6 @@
       }
     });
 
-    // Battery Saver (Eco mode)
     $('set-eco').checked = state.settings.eco;
     $('set-eco').addEventListener('change', (e) => {
       state.settings.eco = e.target.checked;
@@ -1376,7 +1565,6 @@
       showToast('Paper account reset to $10,000');
     });
 
-    // Battery saver: pause radio/timers when app goes to background on iPhone
     document.addEventListener('visibilitychange', () => {
       if (document.hidden) feed.pause();
       else feed.resume();
@@ -1399,6 +1587,7 @@
   }
 
   const feed = window.MarketFeed.createFeedManager({
+    initialCustomAssets: state.customAssets,
     onUpdate: (data, changedIds, h1, h4) => {
       feedData = data;
       if (h1) htf1hData = h1;

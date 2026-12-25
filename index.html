@@ -53,8 +53,17 @@
     <main class="app-main">
       <!-- TAB 1: SIGNALS -->
       <section class="tab-view active" id="view-signals" aria-label="Signals">
-        <!-- Asset Selector Strip -->
-        <div class="asset-strip" id="asset-strip" role="tablist" aria-label="Select trading asset"></div>
+        <!-- Asset Selector Strip + Manual Add Coin -->
+        <div class="asset-strip-wrap">
+          <div class="asset-strip" id="asset-strip" role="tablist" aria-label="Select trading asset"></div>
+          <button class="add-asset-btn" id="btn-open-add-coin" title="Add any crypto pair" aria-label="Add crypto">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round">
+              <line x1="12" y1="5" x2="12" y2="19"/>
+              <line x1="5" y1="12" x2="19" y2="12"/>
+            </svg>
+            <span>Add</span>
+          </button>
+        </div>
 
         <!-- Chart Panel -->
         <div class="panel chart-panel">
@@ -191,11 +200,7 @@
             <span class="muted num" id="ticket-avail">Cash: $10,000.00</span>
           </div>
 
-          <div class="seg-control" id="ticket-asset-seg">
-            <button data-asset="XAUUSD" class="active">Gold</button>
-            <button data-asset="BTCUSD">BTC</button>
-            <button data-asset="ETHUSD">ETH</button>
-          </div>
+          <div class="ticket-asset-strip" id="ticket-asset-seg"></div>
 
           <div class="seg-control seg-side" id="ticket-side-seg">
             <button data-side="LONG" class="active side-long">LONG (Buy)</button>
@@ -306,6 +311,15 @@
 
       <!-- TAB 4: SETTINGS & IOS INSTALL -->
       <section class="tab-view" id="view-settings" aria-label="Settings">
+        <div class="panel">
+          <div class="subhead-row">
+            <span class="subhead">Crypto Watchlist (<span id="wl-count">3</span>/12)</span>
+            <button class="chip-toggle active" id="btn-settings-add-coin">+ Add Crypto</button>
+          </div>
+          <div class="setting-sub">Add any Binance spot ticker (SOL, XRP, DOGE, PEPE, SUI, BNB, etc.) for live 15m + 1H/4H signals &amp; paper trading.</div>
+          <div class="watchlist-items" id="watchlist-items"></div>
+        </div>
+
         <div class="panel">
           <div class="subhead-row">
             <span class="subhead">15m Signal Engine Parameters</span>
@@ -496,6 +510,46 @@
         <span>Settings</span>
       </button>
     </nav>
+
+    <!-- Add Custom Crypto Bottom Sheet -->
+    <div class="modal-backdrop" id="add-coin-modal" role="dialog" aria-modal="true" aria-labelledby="add-coin-title">
+      <div class="modal-sheet">
+        <div class="sheet-handle"></div>
+        <div class="sheet-head">
+          <span class="sheet-title" id="add-coin-title">Add Cryptocurrency</span>
+          <button class="icon-btn" id="btn-close-add-coin" aria-label="Close">
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+              <line x1="18" y1="6" x2="6" y2="18"/>
+              <line x1="6" y1="6" x2="18" y2="18"/>
+            </svg>
+          </button>
+        </div>
+        <div class="setting-sub">Enter any Binance Spot symbol (e.g. <strong>SOL</strong>, <strong>XRP</strong>, <strong>DOGE</strong>, <strong>PEPE</strong>, <strong>SUI/USD</strong>, or <strong>ARBUSDT</strong>). Validated live automatically.</div>
+
+        <form id="form-add-coin" class="tg-fields">
+          <label class="field">
+            <span>Coin Symbol / Pair *</span>
+            <input type="text" id="inp-coin-symbol" placeholder="e.g. SOL, XRP, DOGE, PEPE" autocomplete="off" autocapitalize="characters" spellcheck="false" required />
+          </label>
+          <div class="form-grid" style="margin-bottom:2px">
+            <label class="field">
+              <span>Display Name (optional)</span>
+              <input type="text" id="inp-coin-name" placeholder="e.g. Solana" autocomplete="off" />
+            </label>
+            <label class="field">
+              <span>Demo Price (if offline)</span>
+              <input type="number" step="any" id="inp-coin-price" placeholder="Auto live" class="num" />
+            </label>
+          </div>
+          <div class="modal-msg" id="add-coin-msg"></div>
+          <button type="submit" class="btn btn-primary" id="btn-submit-coin">Add to Watchlist &amp; Signals</button>
+        </form>
+
+        <div class="divider" style="margin:6px 0"></div>
+        <div class="eyebrow">Quick Add Popular Coins</div>
+        <div class="popular-grid" id="popular-coins-grid"></div>
+      </div>
+    </div>
 
     <!-- Toast Notification -->
     <div class="toast" id="toast" role="status" aria-live="polite"></div>

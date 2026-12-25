@@ -203,12 +203,25 @@ html, body {
 .tab-view { display: none; flex-direction: column; gap: 12px; }
 .tab-view.active { display: flex; }
 
-/* Asset Switcher Strip */
-.asset-strip {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+/* Asset Switcher Strip (scrolls smoothly when custom coins are added) */
+.asset-strip-wrap {
+  display: flex;
+  align-items: stretch;
   gap: 8px;
 }
+
+.asset-strip {
+  display: flex;
+  flex: 1;
+  gap: 8px;
+  overflow-x: auto;
+  min-width: 0;
+  scroll-snap-type: x proximity;
+  scrollbar-width: none;
+  padding-bottom: 1px;
+}
+
+.asset-strip::-webkit-scrollbar { display: none; }
 
 .asset-card {
   border: 1px solid var(--border);
@@ -222,8 +235,33 @@ html, body {
   display: flex;
   flex-direction: column;
   gap: 4px;
-  min-width: 0;
+  flex: 1 0 108px;
+  min-width: 108px;
+  scroll-snap-align: start;
 }
+
+.add-asset-btn {
+  border: 1px dashed var(--border-strong);
+  background: var(--surface);
+  color: var(--gold);
+  border-radius: 13px;
+  padding: 8px 10px;
+  min-width: 54px;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  font-size: 10.5px;
+  font-weight: 700;
+  font-family: inherit;
+  flex-shrink: 0;
+  transition: background 0.15s ease, border-color 0.15s ease, transform 0.1s ease;
+}
+
+.add-asset-btn:active { transform: scale(0.96); }
+.add-asset-btn:hover { background: var(--surface-elev); border-color: var(--gold); }
 
 .asset-card:active { transform: scale(0.98); }
 .asset-card.active {
@@ -1038,6 +1076,147 @@ canvas {
 .tg-checks input[type="checkbox"] {
   accent-color: var(--gold);
 }
+
+/* Scrollable Ticket Asset Chips */
+.ticket-asset-strip {
+  display: flex;
+  gap: 6px;
+  overflow-x: auto;
+  padding-bottom: 4px;
+  margin-bottom: 10px;
+  scrollbar-width: none;
+}
+
+.ticket-asset-strip::-webkit-scrollbar { display: none; }
+
+.ticket-asset-strip button {
+  flex: 1 0 auto;
+  min-width: 64px;
+  border: 1px solid var(--border);
+  background: var(--surface-elev);
+  color: var(--text-muted);
+  font-size: 12px;
+  font-weight: 650;
+  padding: 7px 11px;
+  border-radius: 9px;
+  cursor: pointer;
+  font-family: inherit;
+  white-space: nowrap;
+}
+
+.ticket-asset-strip button.active {
+  background: var(--gold-soft);
+  color: var(--gold);
+  border-color: rgba(212, 160, 23, 0.45);
+}
+
+/* Watchlist manager rows */
+.watchlist-items {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  margin-top: 8px;
+}
+
+.wl-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: var(--surface-elev);
+  border: 1px solid var(--border);
+}
+
+.wl-left { min-width: 0; }
+.wl-title { font-size: 12.5px; font-weight: 650; }
+.wl-sub { font-size: 11px; color: var(--text-muted); }
+
+/* Bottom-Sheet Modal */
+.modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 90;
+  background: rgba(0, 0, 0, 0.62);
+  display: none;
+  align-items: flex-end;
+  justify-content: center;
+  padding: 0;
+}
+
+.modal-backdrop.open { display: flex; }
+
+.modal-sheet {
+  width: 100%;
+  max-width: 540px;
+  background: var(--surface);
+  border: 1px solid var(--border-strong);
+  border-radius: 20px 20px 0 0;
+  padding: 14px 16px calc(20px + var(--safe-bottom));
+  display: flex;
+  flex-direction: column;
+  gap: 11px;
+  max-height: 88dvh;
+  overflow-y: auto;
+}
+
+@media (min-width: 560px) {
+  .modal-backdrop { align-items: center; padding: 16px; }
+  .modal-sheet { border-radius: 18px; padding-bottom: 18px; }
+}
+
+.sheet-handle {
+  width: 38px;
+  height: 4px;
+  border-radius: 999px;
+  background: var(--border-strong);
+  margin: 0 auto 2px;
+}
+
+.sheet-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.sheet-title {
+  font-size: 15px;
+  font-weight: 700;
+  letter-spacing: -0.015em;
+}
+
+.popular-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.pop-chip {
+  border: 1px solid var(--border);
+  background: var(--surface-elev);
+  color: var(--text);
+  font-size: 11.5px;
+  font-weight: 650;
+  padding: 6px 10px;
+  border-radius: 999px;
+  cursor: pointer;
+  font-family: inherit;
+}
+
+.pop-chip:hover,
+.pop-chip:active { border-color: var(--gold); color: var(--gold); }
+.pop-chip:disabled { opacity: 0.4; cursor: default; }
+
+.modal-msg {
+  font-size: 12px;
+  min-height: 16px;
+  color: var(--text-muted);
+}
+
+.modal-msg.err { color: var(--bear); }
+.modal-msg.ok { color: var(--bull); }
 
 .tab-btn {
   position: relative;
