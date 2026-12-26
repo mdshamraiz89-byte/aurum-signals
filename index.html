@@ -42,7 +42,7 @@
           <div class="status-line">
             <span class="status-dot" id="feed-dot"></span>
             <span id="feed-label">Connecting…</span>
-            <span class="tf-pill">15m</span>
+            <span class="tf-pill" id="header-tf-pill">15m</span>
           </div>
         </div>
       </div>
@@ -80,28 +80,56 @@
 
         <!-- Chart Panel -->
         <div class="panel chart-panel">
+          <!-- Dedicated Timeframe Selector Bar -->
+          <div class="tf-bar" id="tf-bar" role="tablist" aria-label="Select chart timeframe">
+            <button class="tf-btn" data-tf="5m">5m</button>
+            <button class="tf-btn active" data-tf="15m">15m</button>
+            <button class="tf-btn" data-tf="1h">1H</button>
+            <button class="tf-btn" data-tf="4h">4H</button>
+            <button class="tf-btn" data-tf="1d">1D</button>
+            <button class="tf-btn" data-tf="1w">1W</button>
+            <span class="tf-countdown num" id="tf-countdown">—</span>
+          </div>
+
           <div class="chart-head">
             <div class="price-block">
               <div class="price-row">
                 <span class="active-price num" id="chart-price">$0.00</span>
                 <span class="delta-badge num" id="chart-delta">+0.00%</span>
               </div>
-              <div class="ohlc-strip num" id="chart-ohlc">Tap or drag chart to inspect 15m candles</div>
+              <div class="ohlc-strip num" id="chart-ohlc">Tap or drag chart to inspect historical candles</div>
             </div>
-            <div class="chart-toggles">
+          </div>
+
+          <div class="chart-toolbar">
+            <div class="chart-toggles-left">
               <button class="chip-toggle active" data-overlay="ema" id="toggle-ema">EMA</button>
+              <button class="chip-toggle" data-overlay="bb" id="toggle-bb">BB</button>
+              <button class="chip-toggle active" data-overlay="sr" id="toggle-sr">S/R</button>
               <button class="chip-toggle active" data-overlay="levels" id="toggle-levels">Levels</button>
+              <button class="chip-toggle active" data-overlay="rsi" id="toggle-rsi">RSI</button>
+            </div>
+            <div class="zoom-group">
+              <button class="zoom-btn" id="btn-zoom-in" title="Zoom in" aria-label="Zoom in">+</button>
+              <button class="zoom-btn" id="btn-zoom-out" title="Zoom out" aria-label="Zoom out">&minus;</button>
             </div>
           </div>
+
           <div class="canvas-wrap">
-            <canvas id="candle-chart" aria-label="15 minute candlestick chart"></canvas>
+            <canvas id="candle-chart" aria-label="Live candlestick chart"></canvas>
           </div>
+          <div class="canvas-wrap canvas-wrap-rsi" id="rsi-wrap">
+            <canvas id="rsi-chart" aria-label="RSI 14 oscillator sub-panel"></canvas>
+          </div>
+
           <div class="chart-legend">
-            <span><i class="swatch swatch-e9"></i>EMA 9</span>
-            <span><i class="swatch swatch-e21"></i>EMA 21</span>
-            <span><i class="swatch swatch-e50"></i>EMA 50</span>
+            <span><i class="swatch swatch-e9"></i>9</span>
+            <span><i class="swatch swatch-e21"></i>21</span>
+            <span><i class="swatch swatch-e50"></i>50</span>
+            <span><i class="swatch swatch-e200"></i>200</span>
+            <span><i class="swatch swatch-bb"></i>BB</span>
             <span class="legend-sep">•</span>
-            <span><i class="swatch swatch-tp"></i>TP1/TP2</span>
+            <span><i class="swatch swatch-tp"></i>TP</span>
             <span><i class="swatch swatch-sl"></i>SL</span>
             <span class="ml-auto num muted" id="chart-atr">ATR —</span>
           </div>
@@ -127,11 +155,12 @@
             <div class="conf-bar-fill" id="sig-conf-bar" style="width: 50%"></div>
           </div>
 
-          <!-- Multi-Timeframe (15m / 1H / 4H) Trend Filter Strip -->
+          <!-- Multi-Timeframe (Active / 1H / 4H / Exit) Trend Filter Strip -->
           <div class="mtf-row" id="mtf-row">
-            <span class="mtf-chip"><span class="tf-k">15m</span><span id="mtf-15m">—</span></span>
+            <span class="mtf-chip"><span class="tf-k" id="mtf-active-k">15m</span><span id="mtf-15m">—</span></span>
             <span class="mtf-chip"><span class="tf-k">1H</span><span id="mtf-1h">—</span></span>
             <span class="mtf-chip"><span class="tf-k">4H</span><span id="mtf-4h">—</span></span>
+            <span class="mtf-chip"><span class="tf-k">1D</span><span id="mtf-1d">—</span></span>
             <span class="mtf-chip"><span class="tf-k">Exit</span><span id="mtf-exit">—</span></span>
             <div class="mtf-note" id="mtf-note">1H + 4H trend filter active</div>
           </div>
@@ -141,7 +170,7 @@
             <div class="level-cell">
               <span class="level-k">Entry</span>
               <span class="level-v num" id="lvl-entry">—</span>
-              <span class="level-sub num" id="lvl-entry-sub">Market 15m</span>
+              <span class="level-sub num" id="lvl-entry-sub">Market</span>
             </div>
             <div class="level-cell level-tp">
               <span class="level-k">Take Profit 1</span>
@@ -158,6 +187,11 @@
               <span class="level-v num" id="lvl-sl">—</span>
               <span class="level-sub num" id="lvl-sl-sub">—% risk</span>
             </div>
+          </div>
+
+          <div class="tp3-bar num">
+            <span class="muted">TP3 Runner Target (extended swing)</span>
+            <span><strong class="pos" id="lvl-tp3">—</strong> <span class="muted" id="lvl-rr3">(1 : — R)</span></span>
           </div>
 
           <!-- Quick Actions -->
@@ -177,6 +211,37 @@
             <span class="muted num" id="sig-updated">Updated —</span>
           </div>
           <div class="factors-list" id="factors-list"></div>
+        </div>
+
+        <!-- Historical Chart Review & Backtest Edge Card -->
+        <div class="panel">
+          <div class="subhead-row">
+            <span class="subhead">Historical Trend &amp; Backtest Review</span>
+            <span class="muted num" id="hist-bars-label">300 bars scanned</span>
+          </div>
+          <div class="hist-grid">
+            <div class="hist-cell">
+              <span class="hist-k">Market Structure</span>
+              <span class="hist-v" id="hist-struct">—</span>
+              <span class="hist-s" id="hist-event">Analyzing swings</span>
+            </div>
+            <div class="hist-cell">
+              <span class="hist-k">ADX Trend Strength</span>
+              <span class="hist-v num" id="hist-adx">—</span>
+              <span class="hist-s" id="hist-adx-sub">—</span>
+            </div>
+            <div class="hist-cell">
+              <span class="hist-k">Historical Win Rate</span>
+              <span class="hist-v num" id="hist-wr">—</span>
+              <span class="hist-s" id="hist-wr-sub">Similar setups</span>
+            </div>
+            <div class="hist-cell">
+              <span class="hist-k">Period High / Low</span>
+              <span class="hist-v num" id="hist-hl">—</span>
+              <span class="hist-s num" id="hist-hl-sub">—</span>
+            </div>
+          </div>
+          <div class="sr-pills" id="sr-pills"></div>
         </div>
 
         <!-- Compact Signal Alerts Feed -->
@@ -540,7 +605,7 @@
             </svg>
           </button>
         </div>
-        <div class="setting-sub">Enter any Binance Spot symbol (e.g. <strong>SOL</strong>, <strong>XRP</strong>, <strong>DOGE</strong>, <strong>PEPE</strong>, <strong>SUI/USD</strong>, or <strong>ARBUSDT</strong>). Validated live automatically.</div>
+        <div class="setting-sub">Enter any Binance Spot Crypto or Forex pair (e.g. <strong>SOL</strong>, <strong>XRP</strong>, <strong>DOGE</strong>, <strong>PEPE</strong>, <strong>EUR</strong>, <strong>GBP</strong>, <strong>AUD</strong>). Validated live with 300-bar history.</div>
 
         <form id="form-add-coin" class="tg-fields">
           <label class="field">

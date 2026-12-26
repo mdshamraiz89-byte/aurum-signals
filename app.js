@@ -15,6 +15,7 @@
     tp2Mult: 3.75,
     minConfidence: 55,
     mtfFilter: '1h_4h', // '1h_4h' | '1h' | 'off'
+    timeframe: '15m',
     riskPct: 1.0,
     feedMode: 'auto',
     eco: true,
@@ -60,8 +61,13 @@
   let ticketSide = 'LONG';
   let activeTab = 'signals';
   let historyFilter = 'ALL';
+  let activeTimeframe = state.settings.timeframe || '15m';
   let showEMA = true;
+  let showBB = false;
+  let showSR = true;
   let showLevels = true;
+  let showRSI = true;
+  let zoomBars = 64; // Zoomable visible candle window (28..180)
   let hoverIdx = null;
   let signals = {};
   let lastSignalActions = {};
@@ -69,6 +75,7 @@
   let feedData = {};
   let htf1hData = {};
   let htf4hData = {};
+  let htf1dData = {};
   let toastTimer = null;
 
   function saveState() {
@@ -259,8 +266,10 @@
         tp2Mult: state.settings.tp2Mult,
         minConfidence: state.settings.minConfidence,
         decimals: asset.decimals,
+        timeframe: activeTimeframe,
         candles1h: htf1hData[asset.id] || null,
         candles4h: htf4hData[asset.id] || null,
+        candles1d: htf1dData[asset.id] || null,
         mtfFilter: state.settings.mtfFilter
       });
       if (!sig) continue;
@@ -514,10 +523,19 @@
   function renderPopularCoins() {
     const grid = $('popular-coins-grid');
     if (!grid) return;
-    grid.innerHTML = POPULAR_COINS.map((c) => {
+    const mkChip = (c) => {
       const exists = ASSETS.some((a) => a.symbol === `${c.symbol}USDT` || a.shortName === c.symbol);
-      return `<button type="button" class="pop-chip" data-pop-sym="${c.symbol}" data-pop-name="${c.name}" data-pop-seed="${c.seed}" ${exists ? 'disabled' : ''}>${exists ? '✓ ' : '+ '}${c.symbol}</button>`;
-    }).join('');
+      const label = c.category === 'forex' ? `${c.symbol}/USD` : c.symbol;
+      return `<button type="button" class="pop-chip" data-pop-sym="${c.symbol}" data-pop-name="${c.name}" data-pop-seed="${c.seed}" ${exists ? 'disabled' : ''}>${exists ? '✓ ' : '+ '}${label}</button>`;
+    };
+    const forex = POPULAR_COINS.filter((c) => c.category === 'forex');
+    const crypto = POPULAR_COINS.filter((c) => c.category !== 'forex');
+    grid.innerHTML = `
+      <div style="width:100%" class="cat-label">Crypto</div>
+      ${crypto.map(mkChip).join('')}
+      <div style="width:100%" class="cat-label">Forex (Live Spot)</div>
+      ${forex.map(mkChip).join('')}
+    `;
     grid.querySelectorAll('.pop-chip').forEach((btn) => {
       btn.addEventListener('click', () => {
         handleAddCoin(btn.dataset.popSym, btn.dataset.popName, Number(btn.dataset.popSeed));
@@ -613,6 +631,76 @@
     ctx.closePath();
   }
 
+  function fmtAxisTime(ts) {
+    const d = new Date(ts);
+    if (activeTimeframe === '1d' || activeTimeframe === '1w') {
+      return d.toLocaleDateString([], { month: 'short', day: 'numeric' });
+    }
+    if (activeTimeframe === '4h') {
+      return d.toLocaleDateString([], { month: 'short', day: 'numeric' });
+    }
+    return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  }
+
+  function renderRSIChart(startIdx, visibleLen, sig) {
+    const wrap = $('rsi-wrap');
+    if (!wrap) return;
+    wrap.hidden = !showRSI;
+    if (!showRSI || document.hidden || activeTab !== 'signals') return;
+    const canvas = $('rsi-chart');
+    if (!canvas || !sig.series?.rsi) return;
+
+    const dpr = getCanvasDPR();
+    const width = wrap.clientWidth;
+    const height = Math.max(54, wrap.clientHeight - 4);
+    if (!width || !height) return;
+    const tw = Math.round(width * dpr), th = Math.round(height * dpr);
+    if (canvas.width !== tw || canvas.height !== th) { canvas.width = tw; canvas.height = th; }
+    const ctx = canvas.getContext('2d');
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+    const padL = 4, padR = sig.price < 0.01 ? 82 : 70, padT = 8, padB = 8;
+    const plotW = width - padL - padR, plotH = height - padT - padB;
+    const yOf = (v) => padT + ((100 - Math.max(0, Math.min(100, v))) / 100) * plotH;
+    const stepX = plotW / Math.max(1, visibleLen);
+
+    ctx.clearRect(0, 0, width, height);
+    // 70 / 30 shaded guide lines
+    ctx.strokeStyle = cssVar('--border');
+    ctx.setLineDash([3, 3]);
+    ctx.lineWidth = 1;
+    [30, 50, 70].forEach((lv) => {
+      const y = yOf(lv);
+      ctx.beginPath(); ctx.moveTo(padL, y); ctx.lineTo(width - padR, y); ctx.stroke();
+    });
+    ctx.setLineDash([]);
+
+    ctx.fillStyle = cssVar('--text-dim');
+    ctx.font = '9px "SF Mono", ui-monospace, Menlo, monospace';
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('70', width - padR + 7, yOf(70));
+    ctx.fillText('30', width - padR + 7, yOf(30));
+
+    // RSI 14 line
+    const rsiColor = cssVar('--gold');
+    ctx.strokeStyle = rsiColor;
+    ctx.lineWidth = 1.35;
+    ctx.beginPath();
+    let started = false;
+    for (let i = 0; i < visibleLen; i++) {
+      const v = sig.series.rsi[startIdx + i];
+      if (v === null || v === undefined) continue;
+      const x = padL + i * stepX + stepX / 2;
+      if (!started) { ctx.moveTo(x, yOf(v)); started = true; } else ctx.lineTo(x, yOf(v));
+    }
+    ctx.stroke();
+
+    ctx.fillStyle = sig.rsi >= 70 ? cssVar('--bear') : sig.rsi <= 30 ? cssVar('--bull') : rsiColor;
+    ctx.font = 'bold 9.5px "SF Mono", ui-monospace, Menlo, monospace';
+    ctx.fillText(`RSI ${sig.rsi.toFixed(1)}`, width - padR + 7, yOf(50));
+  }
+
   function renderCandleChart() {
     if (document.hidden || activeTab !== 'signals') return;
     const canvas = $('candle-chart');
@@ -635,7 +723,7 @@
     const asset = getAsset(selectedAssetId);
     const allCandles = feedData[selectedAssetId] || [];
     const sig = signals[selectedAssetId];
-    const visibleCount = width < 420 ? 44 : 60;
+    const visibleCount = Math.min(allCandles.length, Math.max(28, zoomBars));
     const startIdx = Math.max(0, allCandles.length - visibleCount);
     const candles = allCandles.slice(startIdx);
     if (!candles.length || !sig) return;
@@ -656,6 +744,14 @@
       if (c.high > maxP) maxP = c.high;
       if (c.volume > maxV) maxV = c.volume;
     }
+    if (showBB && sig.series?.bbUpper) {
+      for (let i = 0; i < candles.length; i++) {
+        const up = sig.series.bbUpper[startIdx + i];
+        const lo = sig.series.bbLower[startIdx + i];
+        if (up !== null && up > maxP) maxP = up;
+        if (lo !== null && lo < minP) minP = lo;
+      }
+    }
     if (showLevels) {
       minP = Math.min(minP, sig.sl, sig.tp1);
       maxP = Math.max(maxP, sig.sl, sig.tp1);
@@ -665,19 +761,21 @@
         maxP = Math.max(maxP, sig.tp2);
       }
     }
-    const padP = (maxP - minP) * 0.1 || asset.seedPrice * 0.004;
+    const padP = (maxP - minP) * 0.09 || asset.seedPrice * 0.004;
     minP -= padP;
     maxP += padP;
 
     const yOf = (p) => padTop + ((maxP - p) / (maxP - minP)) * plotH;
     const stepX = plotW / candles.length;
-    const bodyW = Math.max(2.5, Math.min(9, stepX * 0.64));
+    const bodyW = Math.max(1.8, Math.min(9, stepX * 0.65));
 
     const cBull = cssVar('--bull');
     const cBear = cssVar('--bear');
     const cGold = cssVar('--gold');
     const cE21 = cssVar('--ema21');
     const cE50 = cssVar('--ema50');
+    const cE200 = document.documentElement.getAttribute('data-theme') === 'light' ? '#334155' : '#cbd5e1';
+    const cBB = '#38bdf8';
     const cBorder = cssVar('--border');
     const cMuted = cssVar('--text-dim');
     const cText = cssVar('--text');
@@ -702,7 +800,25 @@
       ctx.fillText(fmtCompactNum(p), width - padRight + 7, y);
     }
 
-    const volH = plotH * 0.18;
+    // Historical S/R Zones
+    if (showSR && sig.structure) {
+      const zones = [
+        ...(sig.structure.resistances || []).slice(0, 2).map((z) => ({ p: z.price, col: 'rgba(239,68,68,0.14)', line: 'rgba(239,68,68,0.45)' })),
+        ...(sig.structure.supports || []).slice(0, 2).map((z) => ({ p: z.price, col: 'rgba(16,185,129,0.13)', line: 'rgba(16,185,129,0.45)' }))
+      ];
+      for (const z of zones) {
+        const y = yOf(z.p);
+        if (y < padTop || y > padTop + plotH) continue;
+        ctx.fillStyle = z.col;
+        ctx.fillRect(padLeft, y - 4, plotW, 8);
+        ctx.strokeStyle = z.line;
+        ctx.lineWidth = 0.8;
+        ctx.beginPath(); ctx.moveTo(padLeft, y); ctx.lineTo(width - padRight, y); ctx.stroke();
+      }
+    }
+
+    // Volume bars
+    const volH = plotH * 0.16;
     for (let i = 0; i < candles.length; i++) {
       const c = candles[i];
       const x = padLeft + i * stepX + stepX / 2;
@@ -711,41 +827,54 @@
       ctx.fillRect(x - bodyW / 2, padTop + plotH - h, bodyW, h);
     }
 
+    const drawSeries = (arr, color, lineW, dash = []) => {
+      ctx.save();
+      ctx.strokeStyle = color;
+      ctx.lineWidth = lineW;
+      if (dash.length) ctx.setLineDash(dash);
+      ctx.beginPath();
+      let started = false;
+      for (let i = 0; i < candles.length; i++) {
+        const val = arr[startIdx + i];
+        if (val === null || val === undefined) continue;
+        const x = padLeft + i * stepX + stepX / 2;
+        const y = yOf(val);
+        if (!started) { ctx.moveTo(x, y); started = true; }
+        else ctx.lineTo(x, y);
+      }
+      ctx.stroke();
+      ctx.restore();
+    };
+
+    // Bollinger Bands (20, 2)
+    if (showBB && sig.series?.bbUpper) {
+      drawSeries(sig.series.bbUpper, cBB, 0.9, [3, 3]);
+      drawSeries(sig.series.bbLower, cBB, 0.9, [3, 3]);
+    }
+
+    // Candles
     for (let i = 0; i < candles.length; i++) {
       const c = candles[i];
       const x = padLeft + i * stepX + stepX / 2;
       const isUp = c.close >= c.open;
       ctx.strokeStyle = isUp ? cBull : cBear;
       ctx.fillStyle = isUp ? cBull : cBear;
-      ctx.lineWidth = 1.2;
+      ctx.lineWidth = Math.max(0.9, Math.min(1.3, stepX * 0.25));
       ctx.beginPath();
       ctx.moveTo(x, yOf(c.high));
       ctx.lineTo(x, yOf(c.low));
       ctx.stroke();
       const yOpen = yOf(c.open);
       const yClose = yOf(c.close);
-      ctx.fillRect(x - bodyW / 2, Math.min(yOpen, yClose), bodyW, Math.max(1.5, Math.abs(yClose - yOpen)));
+      ctx.fillRect(x - bodyW / 2, Math.min(yOpen, yClose), bodyW, Math.max(1.3, Math.abs(yClose - yOpen)));
     }
 
+    // EMA Ribbon (9, 21, 50, 200)
     if (showEMA && sig.series) {
-      const drawLine = (arr, color, lineW) => {
-        ctx.strokeStyle = color;
-        ctx.lineWidth = lineW;
-        ctx.beginPath();
-        let started = false;
-        for (let i = 0; i < candles.length; i++) {
-          const val = arr[startIdx + i];
-          if (val === null || val === undefined) continue;
-          const x = padLeft + i * stepX + stepX / 2;
-          const y = yOf(val);
-          if (!started) { ctx.moveTo(x, y); started = true; }
-          else ctx.lineTo(x, y);
-        }
-        ctx.stroke();
-      };
-      drawLine(sig.series.ema50, cE50, 1.15);
-      drawLine(sig.series.ema21, cE21, 1.3);
-      drawLine(sig.series.ema9, cGold, 1.4);
+      if (sig.series.ema200) drawSeries(sig.series.ema200, cE200, 1.45);
+      drawSeries(sig.series.ema50, cE50, 1.15);
+      drawSeries(sig.series.ema21, cE21, 1.25);
+      drawSeries(sig.series.ema9, cGold, 1.35);
     }
 
     if (showLevels) {
@@ -789,7 +918,7 @@
       const c = candles[idx];
       if (!c) continue;
       const x = Math.max(24, Math.min(width - padRight - 14, padLeft + idx * stepX + stepX / 2));
-      ctx.fillText(fmtTime(c.time), x, height - 8);
+      ctx.fillText(fmtAxisTime(c.time), x, height - 8);
     }
 
     if (hoverIdx !== null && hoverIdx >= 0 && hoverIdx < candles.length) {
@@ -817,11 +946,14 @@
       ctx.stroke();
 
       $('chart-ohlc').textContent =
-        `${fmtTime(c.time)}  O ${fmtCompactNum(c.open)}  H ${fmtCompactNum(c.high)}  L ${fmtCompactNum(c.low)}  C ${fmtCompactNum(c.close)}`;
+        `${fmtAxisTime(c.time)}  O ${fmtCompactNum(c.open)}  H ${fmtCompactNum(c.high)}  L ${fmtCompactNum(c.low)}  C ${fmtCompactNum(c.close)}`;
     } else {
+      const e200Txt = sig.ema200Value ? `  ·  E200 ${fmtCompactNum(sig.ema200Value)}` : '';
       $('chart-ohlc').textContent =
-        `RSI ${sig.rsi.toFixed(1)}  ·  EMA9 ${fmtCompactNum(sig.ema9Value)}  ·  EMA21 ${fmtCompactNum(sig.ema21Value)}`;
+        `RSI ${sig.rsi.toFixed(1)}  ·  ADX ${sig.adx.toFixed(0)}${e200Txt}`;
     }
+
+    renderRSIChart(startIdx, candles.length, sig);
   }
 
   function renderSignalPanel() {
@@ -860,13 +992,22 @@
     m15.textContent = shortBadge(sig.rawAction);
     m15.className = c15;
 
+    const tfMeta = window.MarketFeed.getTimeframeMeta(activeTimeframe);
+    if ($('header-tf-pill')) $('header-tf-pill').textContent = tfMeta.label;
+    if ($('mtf-active-k')) $('mtf-active-k').textContent = tfMeta.label;
+    document.querySelectorAll('#tf-bar .tf-btn').forEach((b) =>
+      b.classList.toggle('active', b.dataset.tf === activeTimeframe)
+    );
+
     const setTrendChip = (id, t) => {
       const el = $(id);
+      if (!el) return;
       el.textContent = t;
       el.className = t === 'BULL' ? 'pos' : t === 'BEAR' ? 'neg' : 'muted';
     };
     setTrendChip('mtf-1h', sig.mtf.h1.trend);
     setTrendChip('mtf-4h', sig.mtf.h4.trend);
+    setTrendChip('mtf-1d', sig.mtf.d1 ? sig.mtf.d1.trend : '—');
     const ex = $('mtf-exit');
     ex.textContent = sig.mtf.exitBias;
     ex.className = sig.mtf.exitBias === 'EXIT LONGS' ? 'neg' : sig.mtf.exitBias === 'EXIT SHORTS' ? 'pos' : '';
@@ -876,14 +1017,50 @@
     note.className = `mtf-note ${sig.mtf.status === 'filtered' ? 'warn' : sig.mtf.status === 'aligned' && sig.action !== 'WAIT' ? 'ok' : ''}`;
 
     $('lvl-entry').textContent = fmtPrice(sig.entry, dec);
-    $('lvl-entry-sub').textContent = `${sig.side} bias`;
+    $('lvl-entry-sub').textContent = `${sig.side} · ${tfMeta.label}`;
     $('lvl-tp1').textContent = fmtPrice(sig.tp1, dec);
     $('lvl-rr1').textContent = `1 : ${sig.rr1.toFixed(2)} R`;
     $('lvl-tp2').textContent = fmtPrice(sig.tp2, dec);
     $('lvl-rr2').textContent = `1 : ${sig.rr2.toFixed(2)} R`;
+    if ($('lvl-tp3')) $('lvl-tp3').textContent = fmtPrice(sig.tp3, dec);
+    if ($('lvl-rr3')) $('lvl-rr3').textContent = `(1 : ${sig.rr3.toFixed(2)} R)`;
     $('lvl-sl').textContent = fmtPrice(sig.sl, dec);
     $('lvl-sl-sub').textContent = `${sig.riskPct.toFixed(2)}% risk`;
     $('sig-updated').textContent = `Updated ${fmtTime(Date.now())}`;
+
+    // Populate Historical Trend & Backtest Review Card
+    const barsCount = (feedData[selectedAssetId] || []).length;
+    if ($('hist-bars-label')) $('hist-bars-label').textContent = `${barsCount} ${tfMeta.label} bars scanned`;
+    if (sig.structure && $('hist-struct')) {
+      const st = sig.structure;
+      $('hist-struct').textContent = st.trend;
+      $('hist-struct').className = `hist-v ${st.trend === 'UPTREND' ? 'pos' : st.trend === 'DOWNTREND' ? 'neg' : ''}`;
+      $('hist-event').textContent = st.event !== 'NONE' ? st.event : st.label;
+      if ($('hist-hl')) $('hist-hl').textContent = fmtCompactNum(st.windowHigh);
+      if ($('hist-hl-sub')) $('hist-hl-sub').textContent = `Low ${fmtCompactNum(st.windowLow)} (${st.distFromHighPct.toFixed(1)}%)`;
+      if ($('sr-pills')) {
+        const resPills = (st.resistances || []).slice(0, 2).map((z) =>
+          `<span class="sr-pill res num">R ${fmtPrice(z.price, dec)} · ${z.touches}×</span>`
+        );
+        const supPills = (st.supports || []).slice(0, 2).map((z) =>
+          `<span class="sr-pill sup num">S ${fmtPrice(z.price, dec)} · ${z.touches}×</span>`
+        );
+        $('sr-pills').innerHTML = (resPills.concat(supPills)).join('') || '<span class="muted">No clustered historical pivots yet</span>';
+      }
+    }
+    if ($('hist-adx')) {
+      $('hist-adx').textContent = `${sig.adx.toFixed(1)}`;
+      $('hist-adx').className = `hist-v num ${sig.adx >= 25 ? (sig.plusDI >= sig.minusDI ? 'pos' : 'neg') : ''}`;
+      $('hist-adx-sub').textContent = sig.adxRegime;
+    }
+    if (sig.backtest && $('hist-wr')) {
+      const bt = sig.backtest;
+      $('hist-wr').textContent = bt.winRate !== null ? `${bt.winRate}% · ${bt.verdict}` : bt.verdict;
+      $('hist-wr').className = `hist-v num ${bt.verdict === 'STRONG EDGE' || bt.verdict === 'FAVORABLE' ? 'pos' : bt.verdict === 'LOW EDGE' ? 'neg' : ''}`;
+      $('hist-wr-sub').textContent = bt.resolved > 0
+        ? `${bt.wins}W / ${bt.losses}L (${bt.avgReturnPct >= 0 ? '+' : ''}${bt.avgReturnPct.toFixed(2)}% avg)`
+        : `${bt.matches} matching past bars`;
+    }
 
     const tradeBtn = $('btn-paper-trade');
     tradeBtn.textContent = `Paper ${sig.side} ${asset.shortName}`;
@@ -1301,9 +1478,38 @@
       showToast(state.settings.sound ? 'Signal chime enabled' : 'Signal chime muted');
     });
 
+    // Dedicated Timeframe Selector Bar (5m / 15m / 1H / 4H / 1D / 1W)
+    document.querySelectorAll('#tf-bar .tf-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const tf = btn.dataset.tf;
+        if (!tf || tf === activeTimeframe) return;
+        activeTimeframe = tf;
+        state.settings.timeframe = tf;
+        hoverIdx = null;
+        saveState();
+        document.querySelectorAll('#tf-bar .tf-btn').forEach((b) =>
+          b.classList.toggle('active', b === btn)
+        );
+        try { if (navigator.vibrate) navigator.vibrate(8); } catch (_) {}
+        feed.setTimeframe(tf);
+        updateCountdown();
+        showToast(`Switched to ${btn.textContent} chart & signals`);
+      });
+    });
+
     $('toggle-ema').addEventListener('click', (e) => {
       showEMA = !showEMA;
       e.target.classList.toggle('active', showEMA);
+      renderCandleChart();
+    });
+    $('toggle-bb')?.addEventListener('click', (e) => {
+      showBB = !showBB;
+      e.target.classList.toggle('active', showBB);
+      renderCandleChart();
+    });
+    $('toggle-sr')?.addEventListener('click', (e) => {
+      showSR = !showSR;
+      e.target.classList.toggle('active', showSR);
       renderCandleChart();
     });
     $('toggle-levels').addEventListener('click', (e) => {
@@ -1311,13 +1517,29 @@
       e.target.classList.toggle('active', showLevels);
       renderCandleChart();
     });
+    $('toggle-rsi')?.addEventListener('click', (e) => {
+      showRSI = !showRSI;
+      e.target.classList.toggle('active', showRSI);
+      renderCandleChart();
+    });
+    $('btn-zoom-in')?.addEventListener('click', () => {
+      zoomBars = Math.max(28, zoomBars - 18);
+      hoverIdx = null;
+      renderCandleChart();
+    });
+    $('btn-zoom-out')?.addEventListener('click', () => {
+      zoomBars = Math.min(200, zoomBars + 22);
+      hoverIdx = null;
+      renderCandleChart();
+    });
 
     const canvas = $('candle-chart');
     const handlePointer = (clientX) => {
       const sig = signals[selectedAssetId];
+      const allCandles = feedData[selectedAssetId] || [];
       const padRight = sig && sig.price < 0.01 ? 82 : 70;
       const rect = canvas.getBoundingClientRect();
-      const visibleCount = rect.width < 420 ? 44 : 60;
+      const visibleCount = Math.min(allCandles.length, Math.max(28, zoomBars));
       const plotW = rect.width - padRight - 4;
       const rel = clientX - rect.left - 4;
       if (rel < 0 || rel > plotW) { hoverIdx = null; renderCandleChart(); return; }
@@ -1341,11 +1563,13 @@
       const sig = signals[selectedAssetId];
       if (!sig) return;
       const d = asset.decimals;
+      const tfLabel = window.MarketFeed.getTimeframeMeta(activeTimeframe).label;
       const text =
-        `${asset.display} (15m) — ${sig.action} (${sig.confidence}%)\n` +
-        `HTF: 1H ${sig.mtf.h1.trend} · 4H ${sig.mtf.h4.trend} · Exit: ${sig.mtf.exitBias}\n` +
+        `${asset.display} (${tfLabel}) — ${sig.action} (${sig.confidence}%)\n` +
+        `Structure: ${sig.structure?.trend || '—'} · ADX: ${sig.adx.toFixed(0)} · Edge: ${sig.backtest?.winRate ?? '—'}%\n` +
+        `HTF: 1H ${sig.mtf.h1.trend} · 4H ${sig.mtf.h4.trend} · 1D ${sig.mtf.d1?.trend || '—'}\n` +
         `Entry: ${fmtPrice(sig.entry, d)}\nTP1: ${fmtPrice(sig.tp1, d)} (1:${sig.rr1.toFixed(2)})\n` +
-        `TP2: ${fmtPrice(sig.tp2, d)} (1:${sig.rr2.toFixed(2)})\nSL: ${fmtPrice(sig.sl, d)}`;
+        `TP2: ${fmtPrice(sig.tp2, d)} (1:${sig.rr2.toFixed(2)})\nTP3: ${fmtPrice(sig.tp3, d)} (1:${sig.rr3.toFixed(2)})\nSL: ${fmtPrice(sig.sl, d)}`;
       try {
         await navigator.clipboard.writeText(text);
         showToast('Signal levels copied');
@@ -1586,12 +1810,28 @@
     });
   }
 
+  function updateCountdown() {
+    const el = $('tf-countdown');
+    if (!el || document.hidden || activeTab !== 'signals') return;
+    const ms = window.MarketFeed.getCandleCloseRemainingMs(activeTimeframe);
+    const totalSec = Math.floor(ms / 1000);
+    const d = Math.floor(totalSec / 86400);
+    const h = Math.floor((totalSec % 86400) / 3600);
+    const m = Math.floor((totalSec % 3600) / 60);
+    const s = totalSec % 60;
+    const pad = (n) => String(n).padStart(2, '0');
+    el.textContent = d > 0 ? `${d}d ${pad(h)}h` : h > 0 ? `${h}h ${pad(m)}m` : `${pad(m)}:${pad(s)}`;
+  }
+
   const feed = window.MarketFeed.createFeedManager({
     initialCustomAssets: state.customAssets,
-    onUpdate: (data, changedIds, h1, h4) => {
+    initialTimeframe: activeTimeframe,
+    onUpdate: (data, changedIds, h1, h4, d1, tf) => {
       feedData = data;
       if (h1) htf1hData = h1;
       if (h4) htf4hData = h4;
+      if (d1) htf1dData = d1;
+      if (tf) activeTimeframe = tf;
       computeSignals(changedIds);
       checkAutoTriggers();
       renderAll();
@@ -1725,11 +1965,14 @@
   feedData = feed.getData();
   htf1hData = feed.getHTF1h();
   htf4hData = feed.getHTF4h();
+  htf1dData = feed.getHTF1d();
   computeSignals(null);
   applyLaunchShortcuts();
   syncTicketFromSignal(selectedAssetId);
   renderAll();
-  feed.start(state.settings.feedMode, state.settings.eco);
+  updateCountdown();
+  setInterval(updateCountdown, state.settings.eco ? 5000 : 1000);
+  feed.start(state.settings.feedMode, state.settings.eco, activeTimeframe);
 
   // Fade out OLED boot splash cleanly once first frame renders
   requestAnimationFrame(() => {

@@ -1,32 +1,30 @@
-# Aurum Signals — Lightweight Installable iOS PWA
+# Aurum Signals v5 — Lightweight Pro Trading Signals PWA
 
-A tiny (~150 KB total), battery-conscious iOS/Android PWA that delivers **15m intraday trading signals filtered by 1H & 4H trend alignment** (Entry, TP1, TP2, Stop-Loss, Risk:Reward) with **Telegram Webhook / Bot alerts** and a **paper trading simulator** for:
+An installable, native-feeling iOS/Android PWA for **Gold (XAU/USD)**, **Bitcoin (BTC/USD)**, **Ethereum (ETH/USD)**, **Forex (`EUR/USD`, `GBP/USD`, `AUD/USD`)**, and **any Binance Spot crypto** with **300-bar historical trend analysis**, **6 selectable timeframes (`5m`, `15m`, `1H`, `4H`, `1D`, `1W`)**, **Entry / TP1 / TP2 / TP3 / Stop-Loss**, **Telegram alerts**, and a **paper trading simulator**.
 
-- **Gold (XAU / USD)** — live via Binance `PAXGUSDT` (spot gold proxy)
-- **Bitcoin (BTC / USD)** — live via Binance `BTCUSDT`
-- **Ethereum (ETH / USD)** — live via Binance `ETHUSDT`
-- **Any Custom Crypto (up to 12 total)** — tap **`+ Add`** to add any Binance Spot ticker (e.g., `SOL`, `XRP`, `DOGE`, `PEPE`, `SUI`, `BNB`, `AVAX`, `LINK`) with automatic validation, micro-cap decimal formatting, live signals, and paper trading.
+## Live App
+- **Install on iPhone (Safari):** https://mdshamraiz89-byte.github.io/aurum-signals/
 
-## What's Inside
-1. **15m + 1H + 4H Trend Filter (`engine.js`)**
-   - Entry gating modes: **1H + 4H (Strict)**, **1H Only**, or **Off (15m only)**.
-   - Conflicting counter-trend 15m entries are blocked as `WAIT (MTF)`.
-   - Open paper positions automatically display an **`HTF EXIT WARN`** badge when 1H & 4H trends flip against the trade.
-2. **Low Storage & Low Battery Optimizations**
-   - **Icons shrunk 98%**: 257 KB → **~5 KB total** crisp flat PNGs.
-   - **OLED Low-Power Mode (ON by default)**: pure black background on dark theme, no GPU-heavy `backdrop-filter: blur`, lower canvas DPR (`1.25×` max), and **30s lightweight REST polling** instead of a persistent WebSocket drain.
-   - **Background Auto-Sleep**: pauses radio requests and redraws immediately on `visibilitychange` / `pagehide`.
-   - **Strict Local Caps**: 96-bar 15m rolling window, max 10 alerts, max 100 closed trades, plus live `Storage: X.X KB` readout in Settings.
-3. **Telegram Webhook / Bot Alerts**
-   - Open **Settings → Telegram Webhook Alerts**.
-   - Paste your **Bot Token** (from `@BotFather`) and **Chat ID** (from `@userinfobot`), **or** an optional custom **Webhook URL** relay.
-   - Toggle triggers for **Strong Signals**, **TP/SL Hits**, and **1H/4H Trend Flips**, then tap **Send Test Alert**.
-   - Sends only tiny event-driven POST requests (zero polling, zero battery drain). Credentials remain strictly in your device's `localStorage`.
-
-## Install on iPhone (Safari)
-1. Host `aurum-signals-pwa/` on any free HTTPS static host (**Netlify Drop**, **Vercel**, or **GitHub Pages**).
-2. Open the URL in **Safari** on your iPhone.
-3. Tap **Share → Add to Home Screen → Add**.
+## Key Features (v5)
+1. **Dedicated Timeframe Selector (`5m` · `15m` · `1H` · `4H` · `1D` · `1W`)**
+   - Fetches **300 real historical bars** per active timeframe via global `data-api.binance.vision` (`CORS=*`, no regional 451 geo-blocks) with automatic fallback to `api.binance.com` and simulated demo mode when offline.
+   - Displays a live **candle close countdown timer** beside the timeframe strip.
+2. **Pro Charting (TradingView / Binance Style)**
+   - **EMA Ribbon**: `9`, `21`, `50`, and institutional **`EMA 200`**.
+   - **Bollinger Bands (20, 2)**, **Historical Support/Resistance Zones**, **TP/SL level overlays**, **RSI (14) sub-panel**, touch crosshair scrub, and **`+`/`−` zoom buttons**.
+3. **Historical Trend Review & Backtest Engine (`engine.js`)**
+   - **Market Structure (SMC/Dow)**: Detects swing highs/lows, **`HH/HL Uptrend`**, **`LH/LL Downtrend`**, **`BOS`**, and **`CHoCH`**.
+   - **ADX (14) Trend Strength + `+DI/−DI`**: Filters out weak sideways chop.
+   - **StochRSI + MACD + Volume + Bollinger Squeeze** confluence scoring.
+   - **On-Device Similar-Setup Backtest**: Scans strictly past bars (no look-ahead bias) to calculate empirical **Win Rate % (`STRONG EDGE` / `FAVORABLE` / `MIXED` / `LOW EDGE`)** before scoring the live signal.
+   - **1H + 4H + 1D Multi-Timeframe Trend Filter** for entry confirmation and `HTF EXIT WARN` badges on open positions.
+4. **Custom Crypto & Forex Pairs**
+   - Tap **`+ Add`** to add any Binance Spot crypto (`SOL`, `XRP`, `DOGE`, `PEPE`, `SUI`, `BNB`, `AVAX`, `LINK`) or major Forex pair (`EUR/USD`, `GBP/USD`, `AUD/USD`) with automatic 2–8 decimal precision.
+5. **Low Battery & Low Storage**
+   - Tiny OLED icons & 4 iPhone launch splash screens (`apple-touch-startup-image`).
+   - Low-Power Mode (ON by default): pure black OLED dark theme, no GPU blur, capped canvas DPR, 30s eco REST polling, per-TF RAM cache (not stored in `localStorage`), and auto-sleep on background.
+6. **Telegram Webhook / Bot Alerts**
+   - Configure `@BotFather` Token + Chat ID or custom webhook URL under **Settings**. Zero polling; sends event-driven alerts on Strong Signals, TP/SL Hits, and HTF Trend Flips.
 
 ## Disclaimer
-Signals are generated from rule-based technical indicators (EMA, RSI, MACD, ATR) for analysis and simulated paper trading only. No real orders are executed, and this is not financial advice.
+Signals are generated from rule-based technical indicators and historical candle analysis for educational and paper trading purposes only—no real orders are executed, and this is not financial advice.

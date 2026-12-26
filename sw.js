@@ -1,4 +1,4 @@
-const CACHE_NAME = 'aurum-signals-v4';
+const CACHE_NAME = 'aurum-signals-v5';
 const APP_SHELL = [
   './',
   './index.html',
